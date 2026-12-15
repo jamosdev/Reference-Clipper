@@ -21,19 +21,9 @@ if [ -z "$toolchain" ]; then
 fi
 
 # LGPL FFmpeg ships in the zip; the GPL build only makes test fixtures (libx264).
-fetch_ffmpeg() {
-    local flavour="$1" dir="$deps/ffmpeg-$1"
-    if [ ! -d "$dir" ]; then
-        curl -fsSL -o "$deps/ffmpeg-$flavour.zip" \
-            "$BTBN/ffmpeg-n$FFMPEG_BRANCH-latest-win64-$flavour-shared-$FFMPEG_BRANCH.zip"
-        unzip -q "$deps/ffmpeg-$flavour.zip" -d "$deps/unpack-$flavour"
-        mv "$deps/unpack-$flavour"/ffmpeg-* "$dir"
-        rm -rf "$deps/unpack-$flavour" "$deps/ffmpeg-$flavour.zip"
-    fi
-    echo "$dir"
-}
-ffmpeg_lgpl="$(fetch_ffmpeg lgpl)"
-ffmpeg_gpl="$(fetch_ffmpeg gpl)"
+source packaging/ffmpeg.sh
+fetch_ffmpeg win64 lgpl "$ffmpeg_lgpl"
+fetch_ffmpeg win64 gpl "$ffmpeg_gpl"
 
 # Executables find DLLs on PATH: the compiler runtime, Qt, and the FFmpeg that ships.
 export PATH="$(cygpath -u "$toolchain/bin"):$(cygpath -u "$qt/bin"):$(cygpath -u "$ffmpeg_lgpl/bin"):$PATH"

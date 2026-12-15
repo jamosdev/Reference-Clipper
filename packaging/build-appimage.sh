@@ -26,17 +26,9 @@ qt="$deps/qt/$QT_VERSION/gcc_64"
 [ -d "$qt" ] || aqt install-qt linux desktop "$QT_VERSION" linux_gcc_64 -O "$deps/qt" -m qtimageformats
 
 # LGPL FFmpeg ships in the AppImage; the GPL build only makes test fixtures (libx264).
-fetch_ffmpeg() {
-    local flavour="$1" dir="$deps/ffmpeg-$1"
-    if [ ! -d "$dir" ]; then
-        mkdir -p "$dir"
-        curl -fsSL "$BTBN/ffmpeg-n$FFMPEG_BRANCH-latest-linux64-$flavour-shared-$FFMPEG_BRANCH.tar.xz" \
-            | tar -xJ -C "$dir" --strip-components=1
-    fi
-    echo "$dir"
-}
-ffmpeg_lgpl="$(fetch_ffmpeg lgpl)"
-ffmpeg_gpl="$(fetch_ffmpeg gpl)"
+source packaging/ffmpeg.sh
+fetch_ffmpeg linux64 lgpl "$ffmpeg_lgpl"
+fetch_ffmpeg linux64 gpl "$ffmpeg_gpl"
 
 for tool in linuxdeploy linuxdeploy-plugin-qt; do
     if [ ! -x "$deps/$tool" ]; then

@@ -26,14 +26,14 @@ jobs:
     steps:
       - name: Install git for checkout
         run: apt-get update -qq && apt-get install -y -qq git ca-certificates
-      - uses: actions/checkout@v4
-      - uses: actions/cache@v4
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
         with:
           path: .deps/linux
-          key: linux-deps-${{ hashFiles('packaging/versions.sh', 'packaging/build-appimage.sh') }}
+          key: linux-deps-${{ hashFiles('packaging/versions.sh', 'packaging/ffmpeg.sh', 'packaging/build-appimage.sh') }}
       - name: Build, test and package
         run: packaging/build-appimage.sh "${{ needs.name.outputs.tag }}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: appimage
           path: dist/*.zip
@@ -46,14 +46,14 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/cache@v4
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
         with:
           path: .deps/windows
-          key: windows-deps-${{ hashFiles('packaging/versions.sh', 'packaging/build-windows.sh') }}
+          key: windows-deps-${{ hashFiles('packaging/versions.sh', 'packaging/ffmpeg.sh', 'packaging/build-windows.sh') }}
       - name: Build, test and package
         run: packaging/build-windows.sh "${{ needs.name.outputs.tag }}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: windows
           path: dist/*.zip
@@ -67,8 +67,8 @@ jobs:
       group: release
       cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
