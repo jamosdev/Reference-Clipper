@@ -16,6 +16,8 @@
 #include <QVBoxLayout>
 
 #include "app/empty_view.h"
+#include "app/file_browser.h"
+#include "app/folder_edit.h"
 #include "app/jobs_panel.h"
 #include "app/output_panel.h"
 #include "app/preview_panel.h"
@@ -39,7 +41,7 @@ QString firstLocalFile(const QMimeData* mime)
 
 }  // namespace
 
-MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
+MainWindow::MainWindow(QWidget* parent, FileBrowser* browser) : QMainWindow(parent)
 {
     setWindowTitle("Reference Clipper");
     setMinimumWidth(1100);
@@ -73,7 +75,12 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     toast_ = new Toast(this);
     connect(&session_, &Session::toast, toast_, &Toast::show);
 
+    if (!browser) browser = new FileBrowser(this);
+    connect(&session_, &Session::revealOutput, browser, &FileBrowser::reveal);
+    connect(browser, &FileBrowser::failed, this, [this](const QString& message) { toast_->show(message, 3500); });
+
     connect(empty_, &EmptyView::openRequested, this, &MainWindow::openDialog);
+    connect(output_, &OutputPanel::folderEdited, this, &MainWindow::syncEncodeButton);
     connect(&session_, &Session::clipChanged, this, &MainWindow::syncClip);
     connect(&session_, &Session::recentChanged, this, &MainWindow::rebuildFileMenu);
     for (auto signal : {&Session::spansChanged, &Session::outputSettingsChanged}) {
@@ -316,6 +323,7 @@ void MainWindow::openDialog()
 
 void MainWindow::encode()
 {
+    if (!output_->commitFolder()) return;
     if (session_.outputConflicts()) {
         const auto answer = QMessageBox::question(
             this, "Replace file?",
@@ -361,7 +369,7 @@ void MainWindow::syncTimelineHeader()
 
 void MainWindow::syncEncodeButton()
 {
-    encode_->setEnabled(session_.canEncode());
+    encode_->setEnabled(output_->hasFolder() && session_.canEncode());
 }
 
 void MainWindow::syncStatus()
@@ -394,7 +402,8 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event)
     if (event->type() == QEvent::KeyPress) {
         auto* key = static_cast<QKeyEvent*>(event);
         const bool plain = !(key->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier));
-        const bool textField = qobject_cast<QLineEdit*>(QApplication::focusWidget());
+        auto* focus = QApplication::focusWidget();
+        const bool textField = qobject_cast<QLineEdit*>(focus) || qobject_cast<FolderEdit*>(focus);
         const bool ours = isActiveWindow() || watched == this;
         if (plain && ours && !textField && !QApplication::activeModalWidget() && !QApplication::activePopupWidget()
             && handleKey(key))

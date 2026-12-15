@@ -2,18 +2,28 @@
 // point into a temp dir before Qt starts, so this never sees the user's config,
 // history, ~/Videos or sound server. Set RC_SCREENSHOT_DIR to save a PNG of each key state.
 #include <QApplication>
+#include <QClipboard>
 #include <QDir>
 #include <QFile>
+#include <QFileDialog>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QLineEdit>
+#include <QMessageBox>
+#include <QSemaphore>
 #include <QSlider>
 #include <QStandardPaths>
 #include <QTemporaryDir>
+#include <QTextBlock>
 #include <QtTest>
+#include <atomic>
+#include <memory>
 
+#include "app/file_browser.h"
+#include "app/folder_edit.h"
 #include "app/history.h"
+#include "app/jobs_panel.h"
 #include "app/main_window.h"
 #include "app/preview_panel.h"
 #include "app/source_view.h"
@@ -22,13 +32,29 @@
 #include "fixtures.h"
 #include "media/probe.h"
 
+class TestBrowser : public FileBrowser {
+public:
+    void selectFile(const QString& path) override
+    {
+        selected = path;
+        if (fallback) showParent(path);
+    }
+    bool openFolder(const QString& path) override
+    {
+        opened = path;
+        return true;
+    }
+    QString selected, opened;
+    bool fallback = false;
+};
+
 class TestUi : public QObject {
     Q_OBJECT
 private slots:
     void initTestCase()
     {
         Theme::instance().install();
-        window_ = new MainWindow;
+        window_ = new MainWindow(nullptr, &browser_);
         window_->resize(1440, 900);
         window_->show();
         QVERIFY(QTest::qWaitForWindowExposed(window_));
@@ -96,6 +122,142 @@ private slots:
         QVERIFY(qAbs(session()->playhead() - (2 + 3.0 / 30)) < 1e-6);
         for (int i = 0; i < 3; ++i) key(Qt::Key_Left);
         QVERIFY(qAbs(session()->playhead() - 2) < 1e-6);
+    }
+
+    void qualityClicksAndDrags()
+    {
+        const auto sliders = window_->findChildren<QSlider*>();
+        QCOMPARE(sliders.size(), 2);
+        for (QSlider* slider : sliders) {
+            const int y = slider->height() / 2;
+            const QPoint left(1, y), right(slider->width() - 1, y);
+            QTest::mouseClick(slider, Qt::LeftButton, {}, left);
+            QCOMPARE(slider->value(), 0);
+            QTest::mouseClick(slider, Qt::LeftButton, {}, right);
+            QCOMPARE(slider->value(), 100);
+            QTest::mousePress(slider, Qt::LeftButton, {}, QPoint(slider->width() / 4, 2));
+            QVERIFY(qAbs(slider->value() - 25) <= 2);
+            QVERIFY(slider->isSliderDown());
+            QTest::mouseMove(slider, slider->rect().center());
+            QTest::mouseRelease(slider, Qt::LeftButton, {}, slider->rect().center());
+            QVERIFY(qAbs(slider->value() - 50) <= 1);
+            QCOMPARE(slider == sliders.first() ? session()->videoQuality() : session()->audioQuality(), slider->value());
+            QTest::mousePress(slider, Qt::LeftButton, {}, slider->rect().center());
+            QTest::mouseMove(slider, right);
+            QTest::mouseRelease(slider, Qt::LeftButton, {}, right);
+            QCOMPARE(slider->value(), 100);
+            slider->setValue(70);
+        }
+    }
+
+    void folderColoringAndEditing()
+    {
+        const QString home = QDir::homePath();
+        QVERIFY(QDir().mkpath(home + "/jlmg/.hidden/one two/été"));
+        QFile file(home + "/jlmf");
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.close();
+        QCOMPARE(expandedFolder("~"), home);
+        QCOMPARE(expandedFolder("~/"), home + "/");
+        QCOMPARE(expandedFolder("Clips/Today"), home + "/Clips/Today");
+        QCOMPARE(expandedFolder(home), home);
+        QCOMPARE(matchFolder("~/jlmg/.hid").matching, 11);
+        QCOMPARE(matchFolder("jlmg/.hidden/one two/été").existing, 24);
+        QCOMPARE(matchFolder("~/jlmg/x/missing").existing, 7);
+        QCOMPARE(matchFolder("~/jlmg/x/missing").matching, 7);
+        QCOMPARE(matchFolder("~/jlmgz").existing, 6);
+
+        auto* folder = window_->findChild<FolderEdit*>();
+        QVERIFY(folder);
+        const auto saved = session()->outputFolder();
+        const auto spans = session()->spans().size();
+        const auto time = session()->playhead();
+        folder->setFocus();
+        QTRY_VERIFY(folder->hasFocus());
+        folder->selectAll();
+        QTest::keyClicks(folder, "~/jlmf");
+        session()->setVideoQuality(35);
+        QCOMPARE(folder->toPlainText(), "~/jlmf");
+        QCOMPARE(folder->textCursor().position(), 6);
+        QTRY_COMPARE(folder->document()->firstBlock().layout()->formats().size(), 3);
+        const auto ranges = folder->document()->firstBlock().layout()->formats();
+        QCOMPARE(folder->toPlainText().mid(ranges[0].start, ranges[0].length), "~/");
+        QCOMPARE(folder->toPlainText().mid(ranges[1].start, ranges[1].length), "jlm");
+        QCOMPARE(folder->toPlainText().mid(ranges[2].start, ranges[2].length), "f");
+        QCOMPARE(ranges[0].format.foreground().color(), Theme::tokens().folderExists);
+        QCOMPARE(ranges[1].format.foreground().color(), Theme::tokens().folderPrefix);
+        QCOMPARE(ranges[2].format.foreground().color(), Theme::tokens().folderMissing);
+        shot("folder");
+        QTest::keyClicks(folder, " io");
+        key(Qt::Key_Left);
+        key(Qt::Key_Delete);
+        QCOMPARE(folder->toPlainText(), "~/jlmf i");
+        QCOMPARE(session()->spans().size(), spans);
+        QCOMPARE(session()->playhead(), time);
+        QVERIFY(!session()->playing());
+        QCOMPARE(session()->outputFolder(), saved);
+        key(Qt::Key_Escape);
+        QCOMPARE(folder->toPlainText(), ui::tildePath(saved));
+        folder->clear();
+        QVERIFY(!window_->encodeButton()->isEnabled());
+        QTest::keyClicks(folder, "Clips/Today");
+        key(Qt::Key_Return);
+        QCOMPARE(session()->outputFolder(), home + "/Clips/Today");
+        QCOMPARE(QString::fromStdString(loadConfig().outDir), session()->outputFolder());
+        QVERIFY(!QDir(session()->outputFolder()).exists());
+        QVERIFY(window_->encodeButton()->isEnabled());
+        folder->selectAll();
+        QTest::keyClicks(folder, "~/");
+        window_->setFocus();
+        QCOMPARE(session()->outputFolder(), home);
+        session()->setOutputFolder(saved);
+        QCOMPARE(folder->toPlainText(), ui::tildePath(saved));
+        session()->setVideoQuality(70);
+    }
+
+    void browseUpdatesTypedFolder()
+    {
+        auto* folder = window_->findChild<FolderEdit*>();
+        const QString saved = session()->outputFolder();
+        const QString chosen = QDir::homePath() + "/browse";
+        QVERIFY(QDir().mkpath(chosen));
+        QPushButton* browse = nullptr;
+        for (auto* button : window_->findChildren<QPushButton*>())
+            if (button->text() == "Browse") browse = button;
+        QVERIFY(browse);
+        folder->setFocus();
+        folder->setPlainText("~/");
+        QTimer::singleShot(0, this, [chosen] {
+            auto* dialog = qobject_cast<QFileDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            dialog->setDirectory(chosen);
+            static_cast<QDialog*>(dialog)->accept();
+        });
+        QTest::mouseClick(browse, Qt::LeftButton);
+        window_->activateWindow();  // offscreen has no window manager to restore focus
+        QTRY_VERIFY(window_->isActiveWindow());
+        QCOMPARE(folder->toPlainText(), "~/browse");
+        QCOMPARE(session()->outputFolder(), chosen);
+        session()->setOutputFolder(saved);
+    }
+
+    void folderLookupCoalesces()
+    {
+        auto blocked = std::make_shared<QSemaphore>();
+        auto calls = std::make_shared<std::atomic<int>>(0);
+        FolderEdit folder(nullptr, [blocked, calls](const QString& text) {
+            if (++*calls == 1) blocked->tryAcquire(1, 5000);
+            return FolderMatch{int(text.size()), int(text.size())};
+        });
+        folder.setPlainText("a");
+        QTRY_COMPARE(calls->load(), 1);
+        QTest::keyClicks(&folder, "newer-text");
+        QCOMPARE(folder.toPlainText().size(), 11);
+        QVERIFY(folder.document()->firstBlock().layout()->formats().isEmpty());
+        blocked->release();
+        QTRY_COMPARE(folder.document()->firstBlock().layout()->formats().size(), 1);
+        QCOMPARE(folder.document()->firstBlock().layout()->formats().first().length, folder.toPlainText().size());
+        QCOMPARE(calls->load(), 2);
     }
 
     void keysAreIgnoredWhileTyping()
@@ -173,8 +335,12 @@ private slots:
     {
         session()->setResolutionIndex(3);  // 480p; the fixture is 360p, so source size
         session()->setVideoQuality(20);    // fast enough for a test
+        auto* folder = window_->findChild<FolderEdit*>();
+        session()->setOutputFolder(QDir::homePath() + "/elsewhere");
+        folder->setPlainText("~/Clips");
         window_->encodeButton()->click();
         QCOMPARE(session()->queue().size(), 1);
+        QCOMPARE(session()->queue().first().output, QDir::homePath() + "/Clips/flash_beep_clip.mp4");
         shot("encoding");
         QTRY_VERIFY_WITH_TIMEOUT(session()->queue().first().status == Job::Status::Done, 60000);
 
@@ -211,6 +377,84 @@ private slots:
         QCOMPARE(array.first()["name"].toString(), QString("flash_beep_clip.mp4"));
     }
 
+    void outputActionsUseRecordedPath()
+    {
+        const QString path = session()->history().first().output;
+        const QString folder = QFileInfo(path).absolutePath();
+        session()->setOutputFolder(QDir::homePath() + "/changed");
+        session()->setOutputName("other.mp4");
+        QSignalSpy changed(session(), &Session::clipChanged);
+        auto* panel = window_->findChild<JobsPanel*>();
+        for (const QString label : {"Open folder", "Copy path"}) {
+            int count = 0;
+            for (auto* button : panel->findChildren<IconButton*>()) {
+                if (button->toolTip() != label) continue;
+                ++count;
+                browser_.selected.clear();
+                QApplication::clipboard()->clear();
+                QTest::mouseClick(button, Qt::LeftButton);
+                if (label == "Open folder") QCOMPARE(browser_.selected, path);
+                else QCOMPARE(QApplication::clipboard()->text(), QDir::toNativeSeparators(path));
+            }
+            QCOMPARE(count, 2);  // Queue and History
+        }
+        QCOMPARE(changed.size(), 0);
+        QVERIFY(!session()->playing());
+        browser_.fallback = true;
+        browser_.reveal(path);
+        QCOMPARE(browser_.opened, folder);
+        browser_.fallback = false;
+        browser_.selected.clear();
+        browser_.opened.clear();
+        browser_.reveal(folder + "/removed.mp4");
+        QVERIFY(browser_.selected.isEmpty());
+        QCOMPARE(browser_.opened, folder);
+        QSignalSpy failed(&browser_, &FileBrowser::failed);
+        browser_.reveal(folder + "/missing/removed.mp4");
+        QCOMPARE(failed.size(), 1);
+        session()->setOutputFolder(folder);
+        session()->setOutputName(QFileInfo(path).fileName());
+    }
+
+    void actionsDuringQueuedAndFailedEncodes()
+    {
+        const auto saved = session()->outputFolder();
+        const auto name = session()->outputName();
+        const auto before = session()->queue().size();
+        session()->setOutputFolder(source_);  // a file cannot be an output directory
+        session()->setOutputName("failed");
+        session()->encode();
+        session()->setOutputName("queued");
+        session()->encode();
+        session()->setOutputFolder(saved);
+        session()->setOutputName(name);
+
+        const auto actions = [this](const QString& label) {
+            QList<QPushButton*> result;
+            auto* jobs = window_->findChild<JobsPanel*>();
+            for (auto* button : jobs->findChildren<QPushButton*>())
+                if (button->text() == label) result.append(button);
+            return result;
+        };
+        auto cancel = actions("Cancel");
+        QCOMPARE(cancel.size(), 2);
+        QSignalSpy failed(&browser_, &FileBrowser::failed);
+        for (int i = 0; i < 2; ++i) {
+            auto* row = cancel[i]->parentWidget();
+            for (auto* button : row->findChildren<IconButton*>()) button->click();
+            QCOMPARE(QApplication::clipboard()->text(), QDir::toNativeSeparators(session()->queue()[before + i].output));
+        }
+        QCOMPARE(failed.size(), 2);
+        cancel.last()->click();
+        QTRY_COMPARE(actions("Dismiss").size(), 1);
+        auto* dismiss = actions("Dismiss").first();
+        for (auto* button : dismiss->parentWidget()->findChildren<IconButton*>()) button->click();
+        QCOMPARE(failed.size(), 3);
+        QCOMPARE(QApplication::clipboard()->text(), QDir::toNativeSeparators(source_ + "/failed.mp4"));
+        dismiss->click();
+        QCOMPARE(session()->queue().size(), before);
+    }
+
     void outputReallyHasTheRequestedSpans()
     {
         const rc::ClipInfo out = rc::probeClip((QDir::homePath() + "/Clips/flash_beep_clip.mp4").toStdString());
@@ -233,6 +477,22 @@ private slots:
     void replacingAnExistingFileIsAConflict()
     {
         QVERIFY(session()->outputConflicts());
+        const auto before = session()->queue().size();
+        session()->setOutputFolder(QDir::homePath() + "/unused");
+        window_->findChild<FolderEdit*>()->setPlainText("~/Clips");
+        bool prompted = false;
+        QObject scope;
+        QTimer::singleShot(0, &scope, [&prompted] {
+            auto* dialog = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            if (!dialog) return;
+            prompted = dialog->text().contains("~/Clips/");
+            dialog->button(QMessageBox::No)->click();
+        });
+        window_->encodeButton()->click();
+        QVERIFY(prompted);
+        window_->activateWindow();
+        QTRY_VERIFY(window_->isActiveWindow());
+        QCOMPARE(session()->queue().size(), before);
         session()->setOutputName("different.mp4");
         QVERIFY(!session()->outputConflicts());
     }
@@ -241,7 +501,19 @@ private slots:
     {
         session()->closeClip();
         QVERIFY(!session()->hasClip());
-        session()->openHistoryEntry(0);
+        HistoryRow* previous = nullptr;
+        for (auto* row : window_->findChildren<HistoryRow*>())
+            if (row->isVisible()) previous = row;
+        QVERIFY(previous);
+        const QString path = session()->history().first().output;
+        browser_.selected.clear();
+        QApplication::clipboard()->clear();
+        for (auto* button : previous->findChildren<IconButton*>())
+            QTest::mouseClick(button, Qt::LeftButton);
+        QCOMPARE(browser_.selected, path);
+        QCOMPARE(QApplication::clipboard()->text(), QDir::toNativeSeparators(path));
+        QVERIFY(!session()->hasClip());
+        QTest::mouseClick(previous, Qt::LeftButton);
         QVERIFY(session()->hasClip());
         QCOMPARE(session()->spans().size(), size_t(2));
         QCOMPARE(session()->videoQuality(), 20);
@@ -299,6 +571,10 @@ private slots:
             shot(QString("layout_") + name);
         }
         Theme::instance().setMode(Theme::Mode::Dark);
+        for (const char* name : {"threeColumn", "stacked", "classic"}) {
+            window_->applyLayout(name);
+            shot(QString("dark_") + name);
+        }
         QTest::qWait(150);
         shot("editor_dark");
         session()->closeClip();
@@ -580,6 +856,7 @@ private:
         window_->grab().save(dir + "/" + name + ".png");
     }
 
+    TestBrowser browser_;
     MainWindow* window_ = nullptr;
     QString source_;
 };
@@ -594,6 +871,7 @@ int main(int argc, char** argv)
     qputenv("XDG_CACHE_HOME", (home.path() + "/.cache").toUtf8());
     qputenv("XDG_VIDEOS_DIR", (home.path() + "/Videos").toUtf8());
     qputenv("PULSE_SERVER", "unix:/nonexistent");  // no beeps out of the speakers
+    QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
     QApplication app(argc, argv);
     // Windows ignores the XDG variables, so keep config and history apart from
     // the real ones and start from nothing on every run.

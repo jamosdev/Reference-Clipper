@@ -2,6 +2,7 @@
 
 #include "app/widgets.h"
 
+class FolderEdit;
 class QLineEdit;
 class QSlider;
 class Session;
@@ -10,6 +11,12 @@ class OutputPanel : public Panel {
     Q_OBJECT
 public:
     explicit OutputPanel(Session* session, QWidget* parent = nullptr);
+
+    bool hasFolder() const;
+    bool commitFolder();
+
+signals:
+    void folderEdited();
 
 private:
     void sync();
@@ -23,7 +30,7 @@ private:
     QSlider* audioQuality_;
     QLabel* audioReadout_;
     QLineEdit* fileName_;
-    QLineEdit* folder_;
+    FolderEdit* folder_;
     QLabel* length_;
     QLabel* size_;
     QLabel* audioSummary_;

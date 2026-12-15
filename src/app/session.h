@@ -155,7 +155,9 @@ signals:
     void playheadChanged();
     void playingChanged();
     void outputSettingsChanged();
+    void outputFolderChanged(const QString& folder);
     void audioSourceChanged();
+    void revealOutput(const QString& path);
     void queueChanged();
     void historyChanged();
     void recentChanged();

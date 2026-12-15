@@ -45,6 +45,7 @@ QPixmap iconPixmap(const QString& name, const QColor& color, int size, qreal rat
 {
     static const QHash<QString, QString> paths{
         {"folder", R"(<path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/>)"},
+        {"copy", R"(<rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 5V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h1"/>)"},
         {"film", R"(<rect x="2" y="4" width="20" height="16"/><path d="M2 8h20M2 16h20M6 4v16M18 4v16"/>)"},
         {"skip-back", R"(<path d="M18 20 9 12l9-8z"/><path d="M5 19V5"/>)"},
         {"chevron-left", R"(<path d="m15 18-6-6 6-6"/>)"},
@@ -148,6 +149,7 @@ IconButton::IconButton(const QString& icon, const QString& tooltip, QWidget* par
     : QPushButton(parent), icon_(icon)
 {
     setToolTip(tooltip);
+    setAccessibleName(tooltip);
     setFixedSize(30, 30);
     setIconSize({14, 14});
     setCursor(Qt::PointingHandCursor);

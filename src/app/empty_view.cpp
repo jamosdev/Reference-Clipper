@@ -254,7 +254,7 @@ void EmptyView::syncHistory()
     }
     const QVector<HistoryEntry>& entries = session_->history();
     for (int i = 0; i < entries.size(); ++i) {
-        auto* row = new HistoryRow(entries[i].id, entries[i].name, historyMeta(*session_, i), {56, 32});
+        auto* row = new HistoryRow(session_, i, {56, 32});
         connect(row, &HistoryRow::clicked, this, [this, i] { session_->openHistoryEntry(i); });
         history_->addWidget(row);
     }

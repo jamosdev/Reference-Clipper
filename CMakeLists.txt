@@ -70,6 +70,8 @@ qt_add_library(rc_app STATIC
     src/app/assets.cpp
     src/app/audio_preview.cpp
     src/app/empty_view.cpp
+    src/app/file_browser.cpp
+    src/app/folder_edit.cpp
     src/app/frame_broker.cpp
     src/app/history.cpp
     src/app/job_queue.cpp
@@ -85,6 +87,10 @@ qt_add_library(rc_app STATIC
     src/app/widgets.cpp)
 set_target_properties(rc_app PROPERTIES AUTOMOC ON)
 target_link_libraries(rc_app PUBLIC rc_media Qt6::Widgets Qt6::Svg ${RC_AUDIO_LIBRARIES})
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    find_package(Qt6 6.8 REQUIRED COMPONENTS DBus)
+    target_link_libraries(rc_app PRIVATE Qt6::DBus)
+endif()
 qt_add_resources(rc_app "fonts"
     PREFIX "/fonts"
     BASE "assets/fonts"

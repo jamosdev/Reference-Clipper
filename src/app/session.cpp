@@ -477,7 +477,10 @@ void Session::setOutputName(const QString& name)
 
 void Session::setOutputFolder(const QString& folder)
 {
+    const bool changed = folder != outputFolder_;
     outputFolder_ = folder;
+    emit outputFolderChanged(folder);
+    if (!changed) return;
     saveConfigFile();
     emit outputSettingsChanged();
     emit toast("Output folder saved to config", 2000);
@@ -498,7 +501,7 @@ QString Session::estimatedSize() const
 
 bool Session::canEncode() const
 {
-    return clip_ && !spans_.empty() && !outputName_.trimmed().isEmpty() && rc::libraryVersions().canEncode;
+    return clip_ && !spans_.empty() && !outputFolder_.isEmpty() && !outputName_.trimmed().isEmpty() && rc::libraryVersions().canEncode;
 }
 
 bool Session::outputConflicts() const

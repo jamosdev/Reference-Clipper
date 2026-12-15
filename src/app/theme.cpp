@@ -10,6 +10,9 @@ namespace {
 Tokens lightTokens()
 {
     Tokens t;
+    t.folderExists = QColor("#187339");
+    t.folderPrefix = QColor("#886600");
+    t.folderMissing = QColor("#ba3030");
     t.bg = QColor("#f2f2f3");
     t.surface = QColor("#e9e9ea");
     t.text = QColor("#1d1f20");
@@ -26,6 +29,9 @@ Tokens lightTokens()
 Tokens darkTokens()
 {
     Tokens t;
+    t.folderExists = QColor("#77d999");
+    t.folderPrefix = QColor("#f4ce56");
+    t.folderMissing = QColor("#ff8181");
     t.bg = QColor("#1b1d1f");
     t.surface = QColor("#25282b");
     t.text = QColor("#e4e6e8");
@@ -77,9 +83,9 @@ QPushButton[seg="true"]:checked { background: @accent; color: @bg; }
 
 QFrame[seg="true"] { border: 1px solid @divider; }
 
-QLineEdit { background: transparent; color: @text; border: 1px solid @divider; padding: 5px 7px; border-radius: 0;
+QLineEdit, FolderEdit { background: transparent; color: @text; border: 1px solid @divider; padding: 5px 7px; border-radius: 0;
             selection-background-color: @accent; selection-color: @bg; }
-QLineEdit:focus { border-color: @accent; }
+QLineEdit:focus, FolderEdit:focus { border-color: @accent; }
 QLineEdit:read-only { color: @muted; }
 
 QSlider::groove:horizontal { height: 2px; background: @divider; }

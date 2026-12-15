@@ -1,7 +1,9 @@
 #include "app/jobs_panel.h"
 
+#include <QApplication>
+#include <QClipboard>
 #include <QDateTime>
-#include <QFile>
+#include <QDir>
 #include <QGridLayout>
 #include <QMouseEvent>
 #include <QPainter>
@@ -19,6 +21,38 @@ namespace {
 QString dateText(const QDateTime& date)
 {
     return date.date() == QDate::currentDate() ? "Today" : date.toString("MMM d");
+}
+
+QHBoxLayout* outputActions(Session* session, const QString& output)
+{
+    auto* actions = new QHBoxLayout;
+    actions->setSpacing(2);
+    const auto button = [&](const QString& icon, const QString& label) {
+        auto* b = new IconButton(icon, label);
+        b->setProperty("kind", "ghost");
+        b->setFixedSize(24, 24);
+        b->setEnabled(!output.isEmpty());
+        actions->addWidget(b);
+        return b;
+    };
+    auto* reveal = button("folder", "Open folder");
+    auto* copy = button("copy", "Copy path");
+    QObject::connect(reveal, &QPushButton::clicked, session, [session, output] { emit session->revealOutput(output); });
+    QObject::connect(copy, &QPushButton::clicked, session, [session, output] {
+        QApplication::clipboard()->setText(QDir::toNativeSeparators(output));
+        emit session->toast("Output path copied", 2000);
+    });
+    return actions;
+}
+
+QString historyMeta(const Session& session, int index)
+{
+    const HistoryEntry& e = session.history()[index];
+    return QString("%1 · %2 span%3 · %4 · %5")
+        .arg(dateText(e.date))
+        .arg(e.spans.size())
+        .arg(e.spans.size() == 1 ? "" : "s")
+        .arg(session.timecode(e.duration), QString::fromStdString(rc::formatFileSize(e.sizeBytes)));
 }
 
 class ThumbView : public QWidget {
@@ -73,7 +107,7 @@ class JobRow : public QWidget {
     Q_OBJECT
     Q_PROPERTY(double pulse READ pulse WRITE setPulse)
 public:
-    JobRow(Session* session, int id, QWidget* parent = nullptr) : QWidget(parent), session_(session), id_(id)
+    JobRow(Session* session, const Job& job, QWidget* parent = nullptr) : QWidget(parent), session_(session), id_(job.id)
     {
         setAttribute(Qt::WA_StyledBackground);
         setProperty("divider", "bottom");
@@ -95,7 +129,9 @@ public:
         grid->addWidget(meta_, 1, 1);
         grid->addWidget(bar_, 2, 1);
         grid->addWidget(status_, 0, 2, Qt::AlignRight);
-        grid->addWidget(action_, 1, 2, 2, 1, Qt::AlignRight | Qt::AlignTop);
+        auto* actions = outputActions(session_, job.output);
+        actions->insertWidget(0, action_);
+        grid->addLayout(actions, 1, 2, 2, 1, Qt::AlignRight | Qt::AlignTop);
         grid->setColumnStretch(1, 1);
 
         auto* pulse = new QPropertyAnimation(this, "pulse", this);
@@ -187,22 +223,26 @@ private:
     double pulseValue_ = 1;
 };
 
-HistoryRow::HistoryRow(const QString& jobId, const QString& name, const QString& meta, QSize thumbSize, QWidget* parent)
+HistoryRow::HistoryRow(Session* session, int index, QSize thumbSize, QWidget* parent)
     : QWidget(parent), thumbSize_(thumbSize)
 {
     setCursor(Qt::PointingHandCursor);
     setFixedHeight(thumbSize.height() + 15);
     setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
     setAttribute(Qt::WA_Hover);
-    thumb_ = QPixmap(paths::thumbFile(jobId));
+    const HistoryEntry& entry = session->history()[index];
+    thumb_ = QPixmap(paths::thumbFile(entry.id));
 
-    auto* column = new QVBoxLayout(this);
-    column->setContentsMargins(12 + thumbSize.width() + 10, 4, 12, 4);
+    auto* row = new QHBoxLayout(this);
+    row->setContentsMargins(12 + thumbSize.width() + 10, 4, 12, 4);
+    auto* column = new QVBoxLayout;
+    row->addLayout(column, 1);
+    row->addLayout(outputActions(session, entry.output));
     column->setSpacing(0);
     auto* title = new ElidedLabel(ui::monoFont(12));
-    title->setText(name);
+    title->setText(entry.name);
     auto* detail = new ElidedLabel(ui::bodyFont(11), "caption");
-    detail->setText(meta);
+    detail->setText(historyMeta(*session, index));
     column->addWidget(title);
     column->addWidget(detail);
 }
@@ -237,16 +277,6 @@ void HistoryRow::paintEvent(QPaintEvent*)
     if (!thumb_.isNull()) p.drawPixmap(thumb, thumb_);
     p.setPen(t.divider);
     p.drawRect(thumb.adjusted(0, 0, -1, -1));
-}
-
-QString historyMeta(const Session& session, int index)
-{
-    const HistoryEntry& e = session.history()[index];
-    return QString("%1 · %2 span%3 · %4 · %5")
-        .arg(dateText(e.date))
-        .arg(e.spans.size())
-        .arg(e.spans.size() == 1 ? "" : "s")
-        .arg(session.timecode(e.duration), QString::fromStdString(rc::formatFileSize(e.sizeBytes)));
 }
 
 JobsPanel::JobsPanel(Session* session, QWidget* parent) : Panel(parent), session_(session)
@@ -300,7 +330,7 @@ void JobsPanel::syncQueue()
         live.insert(job.id);
         JobRow* row = rows_.value(job.id);
         if (!row) {
-            row = new JobRow(session_, job.id);
+            row = new JobRow(session_, job);
             rows_.insert(job.id, row);
             queueRows_->addWidget(row);
         }
@@ -327,7 +357,7 @@ void JobsPanel::syncHistory()
     }
     const QVector<HistoryEntry>& history = session_->history();
     for (int i = 0; i < history.size(); ++i) {
-        auto* row = new HistoryRow(history[i].id, history[i].name, historyMeta(*session_, i), {48, 27});
+        auto* row = new HistoryRow(session_, i, {48, 27});
         connect(row, &HistoryRow::clicked, this, [this, i] { session_->openHistoryEntry(i); });
         historyRows_->addWidget(row);
     }

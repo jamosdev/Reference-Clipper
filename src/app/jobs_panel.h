@@ -14,7 +14,7 @@ class JobRow;
 class HistoryRow : public QWidget {
     Q_OBJECT
 public:
-    HistoryRow(const QString& jobId, const QString& name, const QString& meta, QSize thumbSize, QWidget* parent = nullptr);
+    HistoryRow(Session* session, int index, QSize thumbSize, QWidget* parent = nullptr);
 
 signals:
     void clicked();
@@ -30,8 +30,6 @@ private:
     QSize thumbSize_;
     bool hovered_ = false;
 };
-
-QString historyMeta(const class Session& session, int index);
 
 class JobsPanel : public Panel {
     Q_OBJECT

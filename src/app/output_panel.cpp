@@ -4,10 +4,13 @@
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLineEdit>
+#include <QMouseEvent>
 #include <QScrollArea>
 #include <QSlider>
+#include <QStyleOptionSlider>
 #include <QVBoxLayout>
 
+#include "app/folder_edit.h"
 #include "app/session.h"
 #include "core/quality.h"
 
@@ -24,6 +27,33 @@ QWidget* field(const QString& title, QWidget* content, QWidget* below = nullptr)
     if (below) layout->addWidget(below);
     return box;
 }
+
+class QualitySlider : public QSlider {
+public:
+    QualitySlider() : QSlider(Qt::Horizontal) {}
+
+protected:
+    void mousePressEvent(QMouseEvent* event) override
+    {
+        QStyleOptionSlider option;
+        initStyleOption(&option);
+        const QRect handle = style()->subControlRect(QStyle::CC_Slider, &option, QStyle::SC_SliderHandle, this);
+        if (event->button() != Qt::LeftButton || handle.contains(event->pos())) {
+            QSlider::mousePressEvent(event);
+            return;
+        }
+        const QRect groove = style()->subControlRect(QStyle::CC_Slider, &option, QStyle::SC_SliderGroove, this);
+        const int pos = event->pos().x() - groove.left() - handle.width() / 2;
+        setValue(QStyle::sliderValueFromPosition(minimum(), maximum(), pos,
+                                                groove.width() - handle.width(), option.upsideDown));
+        // Start an ordinary Qt handle drag at the new position, including
+        // presses just above or below the thin painted groove.
+        initStyleOption(&option);
+        const QPoint center = style()->subControlRect(QStyle::CC_Slider, &option, QStyle::SC_SliderHandle, this).center();
+        QMouseEvent press(event->type(), center, event->globalPosition(), event->button(), event->buttons(), event->modifiers());
+        QSlider::mousePressEvent(&press);
+    }
+};
 
 struct SliderField {
     QWidget* box;
@@ -43,7 +73,7 @@ SliderField sliderField(const QString& title, QWidget* captions)
     auto* readout = ui::label("", nullptr, ui::monoFont(11));
     head->addWidget(readout);
     layout->addLayout(head);
-    auto* slider = new QSlider(Qt::Horizontal);
+    auto* slider = new QualitySlider;
     slider->setRange(0, 100);
     slider->setFixedHeight(20);
     layout->addWidget(slider);
@@ -110,9 +140,13 @@ OutputPanel::OutputPanel(Session* session, QWidget* parent) : Panel(parent), ses
     auto* folderLayout = new QHBoxLayout(folderRow);
     folderLayout->setContentsMargins(0, 0, 0, 0);
     folderLayout->setSpacing(6);
-    folder_ = new QLineEdit;
-    folder_->setFont(ui::monoFont(12));
-    folder_->setReadOnly(true);
+    folder_ = new FolderEdit;
+    folder_->setFolder(session_->outputFolder());
+    connect(folder_, &FolderEdit::folderCommitted, session_, &Session::setOutputFolder);
+    connect(session_, &Session::outputFolderChanged, folder_, &FolderEdit::setFolder);
+    // Encoding can create a previously missing output directory.
+    connect(session_, &Session::historyChanged, folder_, &FolderEdit::requestMatch);
+    connect(folder_, &FolderEdit::textChanged, this, &OutputPanel::folderEdited);
     auto* browse = ui::button("Browse");
     browse->setFont(ui::bodyFont(12));
     folderLayout->addWidget(folder_, 1);
@@ -162,6 +196,16 @@ OutputPanel::OutputPanel(Session* session, QWidget* parent) : Panel(parent), ses
     sync();
 }
 
+bool OutputPanel::hasFolder() const
+{
+    return !folder_->document()->isEmpty();
+}
+
+bool OutputPanel::commitFolder()
+{
+    return folder_->commit();
+}
+
 void OutputPanel::sync()
 {
     const rc::Dims size = session_->outputSize();
@@ -178,7 +222,6 @@ void OutputPanel::sync()
     videoHint_->setText(rc::qualityHint(vq));
 
     if (fileName_->text() != session_->outputName()) fileName_->setText(session_->outputName());
-    folder_->setText(ui::tildePath(session_->outputFolder()));
     length_->setText(session_->timecode(session_->outputLength()));
     size_->setText(session_->hasClip() ? session_->estimatedSize() : QString());
     audioSummary_->setText(QString("aac · %1 kb/s").arg(kbps));

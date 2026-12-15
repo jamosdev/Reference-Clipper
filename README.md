@@ -89,18 +89,21 @@ The gallery also lists `.m4v` and `.avi`.
 Qt 6.8 or newer, the FFmpeg libraries (`libavformat`, `libavcodec`, `libavfilter`, `libswresample`, `libswscale`, `libavutil`) with `libsvtav1`, `libpulse-simple`, CMake 3.28, and Ninja. Developed against FFmpeg 9 and SVT-AV1 4.2. Tests also need the `ffmpeg` command-line tool, built with `libx264`, to generate fixtures.
 
 ```sh
-cmake --preset release && cmake --build --preset release
-./build-release/reference-clipper
+make                    # Build the development version
+make play               # Build and run it (make run also works)
+make play ARGS="video.mkv"  # Open a video on launch
+make test               # Build and run the tests
+make release            # Build the release version
+make install            # Build and install the release for your user
+make help               # Show available commands
 ```
 
-The `dev` preset is Debug with ASan and UBSan, and it is what the tests expect:
-
-```sh
-cmake --preset dev && cmake --build --preset dev
-ctest --preset dev
-```
-
-Install the binary, the `.desktop` file, and the icon with `cmake --install build-release`.
+The development build uses Debug with ASan and UBSan. Installation defaults to
+`~/.local`, placing the executable in `~/.local/bin` and installing the desktop
+entry and icon under `~/.local/share`. Ensure the chosen prefix's `bin` directory
+is on your `PATH`. Override the destination with, for example,
+`make install PREFIX=/usr/local` (system locations may require permissions).
+The release executable can also be run directly as `./build-release/reference-clipper`.
 
 Config lives in `~/.config/reference-clipper/`. History, including a thumbnail for each job, lives in `~/.local/share/reference-clipper/`.
 

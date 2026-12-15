@@ -6,6 +6,7 @@
 #include "app/widgets.h"
 
 class EmptyView;
+class FileBrowser;
 class JobsPanel;
 class OutputPanel;
 class PreviewPanel;
@@ -19,7 +20,7 @@ class TimelineWidget;
 class MainWindow : public QMainWindow {
     Q_OBJECT
 public:
-    explicit MainWindow(QWidget* parent = nullptr);
+    explicit MainWindow(QWidget* parent = nullptr, FileBrowser* browser = nullptr);
 
     Session* session() { return &session_; }
     PreviewPanel* previewPanel() const { return preview_; }

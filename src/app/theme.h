@@ -6,6 +6,7 @@
 #include <QString>
 
 struct Tokens {
+    QColor folderExists, folderPrefix, folderMissing;
     QColor bg, surface, text, accent, accent100, accent500, accent600, accent700, divider, cornerMark;
 };
 
